@@ -4,3 +4,4 @@
 .env
 .mcp.json
 .wrangler/
+dist/
