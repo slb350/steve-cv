@@ -20,9 +20,10 @@ echo "==> Cleaning dist/"
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR/js"
 
-echo "==> Copying HTML & CSS"
+echo "==> Copying HTML, CSS & assets"
 cp "$SCRIPT_DIR/index.html" "$DIST_DIR/"
 cp "$SCRIPT_DIR/styles.css" "$DIST_DIR/"
+cp "$SCRIPT_DIR/og-image.png" "$DIST_DIR/"
 
 echo "==> Minifying JS"
 npx --yes terser "$SCRIPT_DIR/js/data.js"     --compress --mangle --output "$DIST_DIR/js/data.js"
