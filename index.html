@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stephen Brandon — psql</title>
+  <meta name="description" content="Interactive resume for Stephen Brandon. Query my career with SQL.">
+  <meta name="author" content="Stephen Brandon">
+  <meta name="theme-color" content="#1e1e2e">
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="Stephen Brandon — Interactive Resume">
+  <meta property="og:description" content="Query my career with SQL. An engineering manager's resume as a PostgreSQL database.">
+  <meta property="og:type" content="website">
+
+  <!-- Favicon — terminal prompt icon -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐘</text></svg>">
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-wrapper">
+    <div class="terminal-window">
+
+      <!-- Title bar -->
+      <div class="title-bar">
+        <div class="window-buttons">
+          <span class="btn-close"></span>
+          <span class="btn-minimize"></span>
+          <span class="btn-maximize"></span>
+        </div>
+        <div class="title-text">
+          <span class="db-name">stephen_brandon</span> — psql — 80&times;24
+        </div>
+        <div style="width: 52px;"></div>
+      </div>
+
+      <!-- Terminal body -->
+      <div class="terminal-body" id="terminal">
+        <div id="output"></div>
+        <div class="input-line" id="input-line">
+          <span id="prompt">stephen_brandon=&gt; </span>
+          <input
+            type="text"
+            id="command-input"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="Type a query..."
+          >
+          <div class="autocomplete" id="autocomplete"></div>
+        </div>
+      </div>
+
+      <!-- Status bar -->
+      <div class="status-bar">
+        <div class="status-left">
+          <span class="status-tag tag-db">stephen_brandon</span>
+          <span class="status-tag tag-ro">read-only</span>
+          <span class="status-tag tag-ssl">ssl</span>
+        </div>
+        <div class="status-right" id="status-right">
+          <kbd>\\dt</kbd> tables &middot;
+          <kbd>\\d</kbd> describe &middot;
+          <kbd>help</kbd> guide &middot;
+          <kbd>Tab</kbd> autocomplete
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/terminal.js"></script>
+</body>
+</html>
