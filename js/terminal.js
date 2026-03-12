@@ -542,27 +542,7 @@ window.PSQL = window.PSQL || {};
 document.addEventListener('DOMContentLoaded', () => {
   PSQL.initTerminal();
 
-  // Prevent right-click context menu
-  document.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-  });
-
-  // Prevent common view-source shortcuts
-  document.addEventListener('keydown', (e) => {
-    // Ctrl+U (view source), Ctrl+Shift+I (devtools), Ctrl+Shift+J (console)
-    if (e.ctrlKey && (e.key === 'u' || e.key === 'U')) {
-      e.preventDefault();
-    }
-    if (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J' || e.key === 'C')) {
-      e.preventDefault();
-    }
-    // F12
-    if (e.key === 'F12') {
-      e.preventDefault();
-    }
-  });
-
-  // Easter egg for devs who open the console anyway
+  // Easter egg for devs who open the console
   console.log(
     '%c  stephen_brandon=# SELECT greeting FROM console_visitors;',
     'color: #a6e3a1; font-family: monospace; font-size: 14px; font-weight: bold;'

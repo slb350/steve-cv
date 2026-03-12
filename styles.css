@@ -432,6 +432,17 @@ body::before {
   line-height: 1.5;
 }
 
+.status-link {
+  color: var(--blue);
+  text-decoration: none;
+  font-size: 11px;
+}
+
+.status-link:hover {
+  color: var(--lavender);
+  text-decoration: underline;
+}
+
 /* --------------------------------------------------------------------------
    Syntax highlighting (in echoed output)
    -------------------------------------------------------------------------- */
@@ -496,7 +507,12 @@ body::before {
   }
 
   :root {
-    --font-size: 12px;
+    --font-size: 13px;
+  }
+
+  /* Prevent iOS auto-zoom on input focus */
+  #command-input {
+    font-size: 16px;
   }
 
   .title-text { font-size: 11px; }
@@ -506,7 +522,7 @@ body::before {
 
 @media (max-width: 480px) {
   :root {
-    --font-size: 11px;
+    --font-size: 12px;
   }
 
   .window-buttons { display: none; }
