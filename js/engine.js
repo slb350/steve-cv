@@ -988,16 +988,24 @@ class Executor {
 // Formatter — psql-style ASCII table output
 // ---------------------------------------------------------------------------
 PSQL.format = {
-  expanded: false,
+  expanded: 'auto',   // false | true | 'auto'
   timing: false,
 
+  // Terminal column count — uses cached char width from terminal.js if available
+  getTerminalCols() {
+    const body = document.querySelector('.terminal-body');
+    if (!body) return 120;
+    const charWidth = (typeof PSQL._getCharWidth === 'function' ? PSQL._getCharWidth() : null) || 8;
+    return Math.floor((body.clientWidth - 16) / charWidth);
+  },
+
   table(result) {
-    if (result.type === 'error') return result.message;
+    if (result.type === 'error') return { text: result.message, isExpanded: false };
     if (!result.rows || result.rows.length === 0) {
-      return `(0 rows)`;
+      return { text: '(0 rows)', isExpanded: false };
     }
 
-    if (this.expanded) return this.expandedFormat(result);
+    if (this.expanded === true) return { text: this.expandedFormat(result), isExpanded: true };
 
     const cols = result.columns;
     const rows = result.rows;
@@ -1011,6 +1019,14 @@ PSQL.format = {
       }
       return max;
     });
+
+    // Auto-expand: if the table is wider than the terminal, use expanded format
+    if (this.expanded === 'auto') {
+      const totalWidth = widths.reduce((sum, w) => sum + w + 3, 0) - 1;
+      if (totalWidth > this.getTerminalCols()) {
+        return { text: this.expandedFormat(result), isExpanded: true };
+      }
+    }
 
     // Build separator
     const sep = widths.map(w => '-'.repeat(w + 2)).join('+');
@@ -1030,7 +1046,7 @@ PSQL.format = {
     });
 
     const parts = [header, sep, ...rowLines, `(${result.rowCount} ${result.rowCount === 1 ? 'row' : 'rows'})`];
-    return parts.join('\n');
+    return { text: parts.join('\n'), isExpanded: false };
   },
 
   expandedFormat(result) {
@@ -1103,9 +1119,15 @@ PSQL.handleMeta = function(cmd) {
       PSQL.format.timing = !PSQL.format.timing;
       return `Timing is ${PSQL.format.timing ? 'on' : 'off'}.`;
 
-    case '\\x':
-      PSQL.format.expanded = !PSQL.format.expanded;
-      return `Expanded display is ${PSQL.format.expanded ? 'on' : 'off'}.`;
+    case '\\x': {
+      // Cycle: auto -> on -> off -> auto
+      const cur = PSQL.format.expanded;
+      if (cur === 'auto')       PSQL.format.expanded = true;
+      else if (cur === true)    PSQL.format.expanded = false;
+      else                      PSQL.format.expanded = 'auto';
+      const label = PSQL.format.expanded === 'auto' ? 'auto' : (PSQL.format.expanded ? 'on' : 'off');
+      return `Expanded display is ${label}.`;
+    }
 
     case '\\conninfo':
       return 'You are connected to database "stephen_brandon" as user "visitor" via SSL on host "resume.stephenbrandon.dev" (address "10.0.0.42") at port "5432".';
@@ -1122,7 +1144,7 @@ PSQL.handleMeta = function(cmd) {
         '  \\conninfo       display connection info',
         '',
         'Formatting',
-        '  \\x              toggle expanded output',
+        '  \\x              toggle expanded output (on/off/auto)',
         '  \\timing         toggle timing of commands',
         '',
         'General',
@@ -1212,12 +1234,14 @@ PSQL.execute = function(sql) {
     const result = executor.execute(ast);
     const elapsed = performance.now() - startTime;
 
-    let output = PSQL.format.table(result);
+    const formatted = PSQL.format.table(result);
+    let output = formatted.text;
+    const isExpanded = formatted.isExpanded;
     if (PSQL.format.timing) {
       output += `\nTime: ${elapsed.toFixed(3)} ms`;
     }
 
-    return { output };
+    return { output, isExpanded };
   } catch (e) {
     return { output: `ERROR:  ${e.message}\nHINT:  Type "help" for query examples.` };
   }

@@ -274,6 +274,12 @@ body::before {
   padding-bottom: 2px;
 }
 
+.output-block-expanded {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: hidden;
+}
+
 /* Output block scrollbar (horizontal) */
 .output-block::-webkit-scrollbar {
   height: 3px;

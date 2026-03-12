@@ -229,7 +229,7 @@ window.PSQL = window.PSQL || {};
 
     const result = PSQL.execute(sql);
     if (result && result.output) {
-      appendOutput(result.output);
+      appendOutput(result.output, result.isExpanded);
     }
   }
 
@@ -256,9 +256,9 @@ window.PSQL = window.PSQL || {};
     output.appendChild(el);
   }
 
-  function appendOutput(text) {
+  function appendOutput(text, isExpanded) {
     const el = document.createElement('div');
-    el.className = 'output-block';
+    el.className = isExpanded ? 'output-block output-block-expanded' : 'output-block';
     el.innerHTML = renderAnsiToHtml(text);
     output.appendChild(el);
     scrollToBottom();
@@ -483,6 +483,7 @@ window.PSQL = window.PSQL || {};
     terminalBody.removeChild(span);
     return _charWidth;
   }
+  PSQL._getCharWidth = getCharWidth;
 
   // -----------------------------------------------------------------------
   // Syntax highlighting for echoed SQL
