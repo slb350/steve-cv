@@ -27,6 +27,9 @@ A TUI-style website that simulates a PostgreSQL terminal. Visitors query Stephen
 ## SQL Engine Supports
 SELECT, WHERE (=, !=, <, >, LIKE, ILIKE, IN, BETWEEN, IS NULL, AND/OR), JOIN (INNER/LEFT/RIGHT/CROSS), GROUP BY with aggregates (COUNT, SUM, AVG, MIN, MAX), ORDER BY, LIMIT, OFFSET, DISTINCT, aliases (AS)
 
+- **Column validation**: Nonexistent columns error with PostgreSQL-style messages instead of silently returning empty values. Ambiguous column references (e.g. `id` in a JOIN) also error.
+- **ColumnError class**: Used for column validation errors, caught by executeSelect wrapper and returned as `{ type: 'error' }` results.
+
 ## psql Meta-Commands
 `\dt`, `\d <table>`, `\x` (cycles auto/on/off), `\timing`, `\conninfo`, `\?`, `\q`
 
@@ -56,7 +59,10 @@ Requires `.env` with `CLOUDFLARE_API_TOKEN`.
 - **Font**: JetBrains Mono (Google Fonts)
 - **Terminal chrome**: macOS-style title bar with traffic light buttons
 - **Status bar**: tmux-style with db name, read-only badge, SSL badge, LinkedIn link
-- **Expanded display**: Auto mode (default) — uses tabular format when it fits, expanded vertical records when output would overflow the terminal width
+- **Expanded display**: Auto mode (default) — uses tabular format when it fits, expanded vertical records when output would overflow the terminal width. Long values word-wrap with pipe-aligned continuation lines.
+- **Row grouping**: JOIN results with repeated leading columns are grouped — shared values shown once per group with `RECORDS X-Y` headers. A caveat note is appended.
+- **Auto-run on boot**: `SELECT * FROM about;` executes automatically so visitors immediately see content
+- **Clickable help queries**: All example queries in `help` output are clickable — clicking executes the query. Uses `data-query` attribute on `.query-link` spans rendered from cyan ANSI codes.
 - **Mobile**: iOS zoom prevention (16px input), responsive font scaling
 - **OG/Twitter metadata**: 1200x630 preview image, summary_large_image card
 - **Effects**: CRT scanlines, subtle grid background, vignette

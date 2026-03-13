@@ -8,7 +8,7 @@ A TUI-style website that simulates a PostgreSQL terminal. Visitors query my care
 
 ## How It Works
 
-Type SQL into the terminal. The engine tokenizes, parses (recursive descent), and executes queries against 8 normalized tables of resume data. Results are formatted as psql-style ASCII tables with automatic expanded display for wide output.
+The page auto-runs `SELECT * FROM about;` on load so visitors immediately see content. Type `help` for clickable example queries, or write your own SQL. The engine tokenizes, parses (recursive descent), and executes queries against 8 normalized tables of resume data. Results are formatted as psql-style ASCII tables with automatic expanded display for wide output.
 
 ```sql
 SELECT * FROM about;
@@ -60,7 +60,11 @@ Zero dependencies. Vanilla HTML, CSS, and JavaScript.
 - **Terminal chrome**: macOS-style title bar with traffic light buttons
 - **Status bar**: tmux-style — database name, read-only badge, SSL badge, command hints, LinkedIn link
 - **Effects**: CRT scanlines, subtle grid background, vignette
-- **Expanded display**: Auto mode detects when table output would overflow and switches to vertical record format with word wrapping
+- **Expanded display**: Auto mode detects when table output would overflow and switches to vertical record format with word-wrapped, pipe-aligned continuation lines
+- **Row grouping**: JOIN results with repeated leading columns are grouped — shared values shown once, varying values listed beneath
+- **Auto-run on boot**: `SELECT * FROM about;` executes on page load — visitors see content immediately
+- **Clickable help queries**: Example queries in `help` output are clickable — no SQL knowledge needed to explore
+- **Column validation**: Nonexistent or ambiguous column references return PostgreSQL-style error messages
 - **Easter eggs**: `DROP TABLE`, `INSERT`, `DELETE`, and `UPDATE` return playful messages; opening the browser console reveals a greeting
 
 ## Deploying
