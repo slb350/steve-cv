@@ -156,9 +156,33 @@ body::before {
   letter-spacing: 0.02em;
 }
 
+.footer-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
 .footer-name {
   font-weight: 500;
   color: var(--subtext0);
+}
+
+.footer-socials {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.social-link {
+  color: var(--overlay1);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  transition: color 0.15s;
+}
+
+.social-link:hover {
+  color: var(--lavender);
 }
 
 .footer-copy {
@@ -484,16 +508,6 @@ body::before {
   line-height: 1.5;
 }
 
-.status-link {
-  color: var(--blue);
-  text-decoration: none;
-  font-size: 11px;
-}
-
-.status-link:hover {
-  color: var(--lavender);
-  text-decoration: underline;
-}
 
 /* --------------------------------------------------------------------------
    Syntax highlighting (in echoed output)

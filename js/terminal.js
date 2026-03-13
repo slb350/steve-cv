@@ -581,7 +581,7 @@ document.addEventListener('DOMContentLoaded', () => {
     'color: #a6e3a1; font-family: monospace; font-size: 14px; font-weight: bold;'
   );
   console.log(
-    '%c  Found the console? Nice. You\'d fit right in.\n  linkedin.com/in/stephenbrandon-a4225b7\n\n  P.S. Try DROP TABLE experience; in the terminal.',
+    '%c  Found the console? Nice. You\'d fit right in.\n  linkedin.com/in/stephen-brandon-a4225b7\n\n  P.S. Try DROP TABLE experience; in the terminal.',
     'color: #cdd6f4; font-family: monospace; font-size: 12px;'
   );
 });

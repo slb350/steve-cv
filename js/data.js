@@ -22,7 +22,7 @@ PSQL.schema = {
         'Stephen Brandon',
         'Author & Engineering Manager at Brex',
         'Seattle, WA',
-        'linkedin.com/in/stephenbrandon-a4225b7',
+        'linkedin.com/in/stephen-brandon-a4225b7',
         'steve-brandon.com',
         'Army veteran, engineering leader, and author with 20+ years building high-performing teams and shipping meaningful technology. Deep in local-first AI — launching drep-ai for automated code reviews, creating the open-agent-sdk for tool-using agents on personal hardware, and scaling bespoke RAG systems for writers and researchers. Specializes in engineering management, cloud optimization, and data privacy, paired with LLM infrastructure to deliver measurable outcomes that respect cost, privacy, and control.'
       ]

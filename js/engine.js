@@ -549,7 +549,7 @@ class Executor {
     const messages = {
       'DROP':     'ERROR:  permission denied. Nice try though!',
       'DELETE':   'ERROR:  This is a read-only database. My skills aren\'t going anywhere.',
-      'INSERT':   'ERROR:  Want to add to my experience? Connect on linkedin.com/in/stephenbrandon-a4225b7',
+      'INSERT':   'ERROR:  Want to add to my experience? Connect on linkedin.com/in/stephen-brandon-a4225b7',
       'UPDATE':   'ERROR:  Read-only access. But I\'m always updating myself IRL.',
       'TRUNCATE': 'ERROR:  permission denied for relation. You can\'t erase 20+ years that easily.',
       'ALTER':    'ERROR:  permission denied. The schema is perfect as-is. Mostly.',
@@ -1268,7 +1268,7 @@ PSQL.handleMeta = function(cmd) {
 
     case '\\q':
     case '\\quit':
-      return 'Leaving so soon? Connect with me: linkedin.com/in/stephenbrandon-a4225b7\n(You can\'t actually quit a website, but I appreciate the commitment to realism.)';
+      return 'Leaving so soon? Connect with me: linkedin.com/in/stephen-brandon-a4225b7\n(You can\'t actually quit a website, but I appreciate the commitment to realism.)';
 
     case '\\?': {
       return [
