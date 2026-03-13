@@ -47,6 +47,19 @@ window.PSQL = window.PSQL || {};
       if (autocompleteVisible) updateAutocomplete();
     });
 
+    // Clickable query examples in help output
+    output.addEventListener('click', (e) => {
+      const queryLink = e.target.closest('.query-link');
+      if (queryLink && queryLink.dataset.query) {
+        const query = queryLink.dataset.query;
+        commandInput.value = '';
+        pendingLines = [];
+        promptSpan.textContent = PROMPT_NORMAL;
+        autoExecute(query);
+        commandInput.focus();
+      }
+    });
+
     // Start the boot sequence
     bootSequence();
   };
@@ -73,7 +86,8 @@ window.PSQL = window.PSQL || {};
         inputLine.style.display = '';
         commandInput.disabled = false;
         commandInput.focus();
-        scrollToBottom();
+        // Auto-run intro query so visitors immediately see content
+        autoExecute('SELECT * FROM about;');
         return;
       }
       const line = bootLines[i];
@@ -231,6 +245,17 @@ window.PSQL = window.PSQL || {};
     if (result && result.output) {
       appendOutput(result.output, result.isExpanded);
     }
+  }
+
+  function autoExecute(sql) {
+    echoInputLine(sql);
+    const result = PSQL.execute(sql);
+    if (result && result.output) {
+      appendOutput(result.output, result.isExpanded);
+    }
+    history.push(sql);
+    historyIndex = history.length;
+    scrollToBottom();
   }
 
   function cancelInput() {
@@ -516,7 +541,15 @@ window.PSQL = window.PSQL || {};
       // Escape text before this match
       result += escapeHtml(text.substring(lastIndex, match.index));
       const cls = codeMap[match[1]] || '';
-      result += `<span class="${cls}">${escapeHtml(match[2])}</span>`;
+      const content = match[2];
+
+      if (match[1] === '36') {
+        // Cyan text = query example — make it clickable
+        const query = content.replace(/\s+/g, ' ').trim();
+        result += `<span class="${cls} query-link" data-query="${escapeHtml(query)}">${escapeHtml(content)}</span>`;
+      } else {
+        result += `<span class="${cls}">${escapeHtml(content)}</span>`;
+      }
       lastIndex = match.index + match[0].length;
     }
     // Remaining text after last match
