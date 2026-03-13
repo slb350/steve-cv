@@ -539,6 +539,16 @@ body::before {
   color: var(--sapphire);
 }
 
+.terminal-link {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.terminal-link:hover {
+  color: var(--lavender);
+  text-decoration: underline;
+}
+
 .query-link {
   cursor: pointer;
   border-bottom: 1px dashed var(--surface2);

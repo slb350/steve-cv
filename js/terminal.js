@@ -538,8 +538,8 @@ window.PSQL = window.PSQL || {};
 
     let match;
     while ((match = ansiPattern.exec(text)) !== null) {
-      // Escape text before this match
-      result += escapeHtml(text.substring(lastIndex, match.index));
+      // Escape text before this match and linkify URLs
+      result += linkifyUrls(escapeHtml(text.substring(lastIndex, match.index)));
       const cls = codeMap[match[1]] || '';
       const content = match[2];
 
@@ -548,12 +548,12 @@ window.PSQL = window.PSQL || {};
         const query = content.replace(/\s+/g, ' ').trim();
         result += `<span class="${cls} query-link" data-query="${escapeHtml(query)}">${escapeHtml(content)}</span>`;
       } else {
-        result += `<span class="${cls}">${escapeHtml(content)}</span>`;
+        result += `<span class="${cls}">${linkifyUrls(escapeHtml(content))}</span>`;
       }
       lastIndex = match.index + match[0].length;
     }
     // Remaining text after last match
-    result += escapeHtml(text.substring(lastIndex));
+    result += linkifyUrls(escapeHtml(text.substring(lastIndex)));
     return result;
   }
 
@@ -567,6 +567,16 @@ window.PSQL = window.PSQL || {};
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  function linkifyUrls(escapedHtml) {
+    return escapedHtml.replace(
+      /(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}(?:\/[^\s<)]*)?/gi,
+      function(url) {
+        var href = url.startsWith('http') ? url : 'https://' + url;
+        return '<a href="' + href + '" target="_blank" rel="noopener" class="terminal-link">' + url + '</a>';
+      }
+    );
   }
 
 })();
