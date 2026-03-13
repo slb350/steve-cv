@@ -1012,6 +1012,16 @@ PSQL.format = {
   expanded: 'auto',   // false | true | 'auto'
   timing: false,
 
+  // Count how many leading columns match between two formatted rows
+  countMatchingPrefix(fmtRowA, fmtRowB, maxCols) {
+    let count = 0;
+    for (let i = 0; i < maxCols; i++) {
+      if (fmtRowA[i] !== fmtRowB[i]) break;
+      count++;
+    }
+    return count;
+  },
+
   // Terminal column count — uses cached char width from terminal.js if available
   getTerminalCols() {
     const body = document.querySelector('.terminal-body');
@@ -1031,12 +1041,14 @@ PSQL.format = {
     const cols = result.columns;
     const rows = result.rows;
 
+    // Pre-compute formatted values once
+    const fmtRows = rows.map(row => row.map(v => this.formatValue(v)));
+
     // Calculate column widths
     const widths = cols.map((col, i) => {
       let max = col.length;
-      for (const row of rows) {
-        const val = this.formatValue(row[i]);
-        if (val.length > max) max = val.length;
+      for (const fmtRow of fmtRows) {
+        if (fmtRow[i].length > max) max = fmtRow[i].length;
       }
       return max;
     });
@@ -1057,16 +1069,26 @@ PSQL.format = {
       return ' ' + col.padEnd(widths[i]) + ' ';
     }).join('|');
 
-    // Build rows
-    const rowLines = rows.map(row => {
+    // Build rows — suppress repeated leading column values for readability
+    let hasGrouping = false;
+    const rowLines = fmtRows.map((fmtRow, rowIdx) => {
+      // Find how many leading columns match the previous row
+      const matchCount = rowIdx > 0
+        ? this.countMatchingPrefix(fmtRow, fmtRows[rowIdx - 1], cols.length)
+        : 0;
+      if (matchCount > 0) hasGrouping = true;
+
       return cols.map((_, i) => {
-        const val = this.formatValue(row[i]);
-        const isNum = typeof row[i] === 'number';
-        return ' ' + (isNum ? val.padStart(widths[i]) : val.padEnd(widths[i])) + ' ';
+        if (i < matchCount) {
+          return ' ' + ' '.repeat(widths[i]) + ' ';
+        }
+        const isNum = typeof rows[rowIdx][i] === 'number';
+        return ' ' + (isNum ? fmtRow[i].padStart(widths[i]) : fmtRow[i].padEnd(widths[i])) + ' ';
       }).join('|');
     });
 
     const parts = [header, sep, ...rowLines, `(${result.rowCount} ${result.rowCount === 1 ? 'row' : 'rows'})`];
+    if (hasGrouping) parts.push('-- Repeated values suppressed for readability');
     return { text: parts.join('\n'), isExpanded: false };
   },
 
@@ -1074,17 +1096,79 @@ PSQL.format = {
     const cols = result.columns;
     const rows = result.rows;
     const maxColWidth = Math.max(...cols.map(c => c.length));
+    const sepWidth = Math.max(maxColWidth + 4, 20);
+    const sepDashes = '-'.repeat(sepWidth) + '+' + '-'.repeat(40);
+    const blankCol = ' '.repeat(maxColWidth);
     const lines = [];
 
-    rows.forEach((row, idx) => {
-      const sepWidth = Math.max(maxColWidth + 4, 20);
-      lines.push(`-[ RECORD ${idx + 1} ]` + '-'.repeat(sepWidth) + '+' + '-'.repeat(40));
-      cols.forEach((col, i) => {
-        lines.push(col.padEnd(maxColWidth) + ' | ' + this.formatValue(row[i]));
-      });
-    });
+    // Pre-compute formatted values once
+    const fmtRows = rows.map(row => row.map(v => this.formatValue(v)));
+
+    // Group consecutive rows that share the same leading column values
+    const groups = [];
+    for (let r = 0; r < fmtRows.length; r++) {
+      const fmtRow = fmtRows[r];
+      const lastGroup = groups[groups.length - 1];
+
+      // Try to extend the current group
+      if (lastGroup && lastGroup.sharedCount > 0) {
+        const matchCount = this.countMatchingPrefix(fmtRow, fmtRows[lastGroup.startIdx], lastGroup.sharedCount);
+        if (matchCount === lastGroup.sharedCount) {
+          lastGroup.rows.push(fmtRow);
+          continue;
+        }
+      }
+
+      // Determine shared prefix with the next row (for starting a new group)
+      const sharedCount = r + 1 < fmtRows.length
+        ? this.countMatchingPrefix(fmtRow, fmtRows[r + 1], cols.length - 1)
+        : 0;
+
+      groups.push({ rows: [fmtRow], sharedCount, startIdx: r });
+    }
+
+    let hasGrouping = false;
+
+    for (const group of groups) {
+      if (group.rows.length > 1 && group.sharedCount > 0) {
+        // Grouped display
+        hasGrouping = true;
+        const startNum = group.startIdx + 1;
+        const endNum = group.startIdx + group.rows.length;
+        lines.push(`-[ RECORDS ${startNum}-${endNum} ]` + sepDashes);
+
+        // Show shared columns once
+        for (let i = 0; i < group.sharedCount; i++) {
+          lines.push(cols[i].padEnd(maxColWidth) + ' | ' + group.rows[0][i]);
+        }
+
+        // Show varying columns for each row
+        const varyingCount = cols.length - group.sharedCount;
+        for (let ri = 0; ri < group.rows.length; ri++) {
+          const fmtRow = group.rows[ri];
+          for (let i = group.sharedCount; i < cols.length; i++) {
+            if (varyingCount === 1 && ri > 0) {
+              // Single varying column: blank the column name for continuations
+              lines.push(blankCol + ' | ' + fmtRow[i]);
+            } else {
+              lines.push(cols[i].padEnd(maxColWidth) + ' | ' + fmtRow[i]);
+            }
+          }
+        }
+      } else {
+        // Normal display — one record per row
+        for (let ri = 0; ri < group.rows.length; ri++) {
+          const recordNum = group.startIdx + ri + 1;
+          lines.push(`-[ RECORD ${recordNum} ]` + sepDashes);
+          cols.forEach((col, i) => {
+            lines.push(col.padEnd(maxColWidth) + ' | ' + group.rows[ri][i]);
+          });
+        }
+      }
+    }
 
     if (lines.length === 0) return '(0 rows)';
+    if (hasGrouping) lines.push('-- Repeated values grouped for readability');
     return lines.join('\n');
   },
 
