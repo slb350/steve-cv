@@ -1027,7 +1027,9 @@ PSQL.format = {
     const body = document.querySelector('.terminal-body');
     if (!body) return 120;
     const charWidth = (typeof PSQL._getCharWidth === 'function' ? PSQL._getCharWidth() : null) || 8;
-    return Math.floor((body.clientWidth - 16) / charWidth);
+    const style = getComputedStyle(body);
+    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    return Math.floor((body.clientWidth - padding) / charWidth) - 1;  // -1 for subpixel safety
   },
 
   table(result) {
@@ -1099,6 +1101,8 @@ PSQL.format = {
     const sepWidth = Math.max(maxColWidth + 4, 20);
     const sepDashes = '-'.repeat(sepWidth) + '+' + '-'.repeat(40);
     const blankCol = ' '.repeat(maxColWidth);
+    const termCols = this.getTerminalCols();
+    const valueWidth = termCols - maxColWidth - 3;  // space for "colname | "
     const lines = [];
 
     // Pre-compute formatted values once
@@ -1139,20 +1143,14 @@ PSQL.format = {
 
         // Show shared columns once
         for (let i = 0; i < group.sharedCount; i++) {
-          lines.push(cols[i].padEnd(maxColWidth) + ' | ' + group.rows[0][i]);
+          this.pushWrapped(lines, cols[i], maxColWidth, blankCol, group.rows[0][i], valueWidth);
         }
 
-        // Show varying columns for each row
-        const varyingCount = cols.length - group.sharedCount;
+        // Show varying columns for each row — always show column name per entry
         for (let ri = 0; ri < group.rows.length; ri++) {
           const fmtRow = group.rows[ri];
           for (let i = group.sharedCount; i < cols.length; i++) {
-            if (varyingCount === 1 && ri > 0) {
-              // Single varying column: blank the column name for continuations
-              lines.push(blankCol + ' | ' + fmtRow[i]);
-            } else {
-              lines.push(cols[i].padEnd(maxColWidth) + ' | ' + fmtRow[i]);
-            }
+            this.pushWrapped(lines, cols[i], maxColWidth, blankCol, fmtRow[i], valueWidth);
           }
         }
       } else {
@@ -1161,7 +1159,7 @@ PSQL.format = {
           const recordNum = group.startIdx + ri + 1;
           lines.push(`-[ RECORD ${recordNum} ]` + sepDashes);
           cols.forEach((col, i) => {
-            lines.push(col.padEnd(maxColWidth) + ' | ' + group.rows[ri][i]);
+            this.pushWrapped(lines, col, maxColWidth, blankCol, group.rows[ri][i], valueWidth);
           });
         }
       }
@@ -1170,6 +1168,37 @@ PSQL.format = {
     if (lines.length === 0) return '(0 rows)';
     if (hasGrouping) lines.push('-- Repeated values grouped for readability');
     return lines.join('\n');
+  },
+
+  // Word-wrap a value so every line starts with "colname | " or "        | "
+  pushWrapped(lines, colName, maxColWidth, blankCol, value, maxWidth) {
+    if (maxWidth < 20) maxWidth = 20;  // floor for very narrow terminals
+    const prefix = colName.padEnd(maxColWidth) + ' | ';
+    const contPrefix = blankCol + ' | ';
+
+    if (value.length <= maxWidth) {
+      lines.push(prefix + value);
+      return;
+    }
+
+    // Word-wrap: break on spaces
+    let remaining = value;
+    let first = true;
+    while (remaining.length > 0) {
+      let chunk;
+      if (remaining.length <= maxWidth) {
+        chunk = remaining;
+        remaining = '';
+      } else {
+        // Find last space within maxWidth
+        let breakAt = remaining.lastIndexOf(' ', maxWidth);
+        if (breakAt <= 0) breakAt = maxWidth;  // no space found, hard break
+        chunk = remaining.substring(0, breakAt);
+        remaining = remaining.substring(breakAt).trimStart();
+      }
+      lines.push((first ? prefix : contPrefix) + chunk);
+      first = false;
+    }
   },
 
   formatValue(val) {
