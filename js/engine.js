@@ -523,6 +523,13 @@ class Parser {
 // ---------------------------------------------------------------------------
 // Executor
 // ---------------------------------------------------------------------------
+class ColumnError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ColumnError';
+  }
+}
+
 class Executor {
   constructor(schema) {
     this.schema = schema;
@@ -554,6 +561,17 @@ class Executor {
   }
 
   executeSelect(ast) {
+    try {
+      return this._executeSelect(ast);
+    } catch (e) {
+      if (e instanceof ColumnError) {
+        return { type: 'error', message: e.message };
+      }
+      throw e;
+    }
+  }
+
+  _executeSelect(ast) {
     const aliasMap = {};  // alias -> table name
     const tableColumns = {};  // table name -> column defs
 
@@ -826,22 +844,25 @@ class Executor {
       // Explicit table ref: try alias.column
       const key = `${ref.table}.${ref.column}`;
       if (key in sampleRow) return key;
-      // Maybe alias maps to a different table name
+      // Maybe alias maps to a different table name — try resolved_table.column
       if (aliasMap[ref.table]) {
-        const key2 = `${ref.table}.${ref.column}`;
+        const key2 = `${aliasMap[ref.table]}.${ref.column}`;
         if (key2 in sampleRow) return key2;
       }
-      return key;
+      throw new ColumnError(`ERROR:  column "${ref.table}.${ref.column}" does not exist`);
     }
 
-    // No table prefix — try bare column first, then search prefixed keys
+    // No table prefix — try bare column first
     if (ref.column in sampleRow) return ref.column;
 
-    for (const key of Object.keys(sampleRow)) {
-      if (key.endsWith('.' + ref.column)) return key;
+    // Search prefixed keys (alias.column)
+    const matches = Object.keys(sampleRow).filter(k => k.endsWith('.' + ref.column));
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) {
+      throw new ColumnError(`ERROR:  column reference "${ref.column}" is ambiguous`);
     }
 
-    return ref.column;
+    throw new ColumnError(`ERROR:  column "${ref.column}" does not exist`);
   }
 
   applyJoin(leftRows, rightRows, join, leftAlias, rightAlias) {
