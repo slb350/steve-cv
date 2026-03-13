@@ -1,7 +1,10 @@
 *.pdf
 .claude/
+AGENTS.md
+CLAUDE.md
 .DS_Store
 .env
 .mcp.json
 .wrangler/
+deploy.sh
 dist/

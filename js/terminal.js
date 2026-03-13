@@ -1,53 +1,100 @@
 /**
- * Terminal UI — handles input, output rendering, autocomplete, command
- * history, multi-line queries, and the startup sequence.
+ * terminal.js — Terminal UI for the interactive resume.
+ *
+ * Handles everything the user sees and interacts with:
+ *
+ *   - Input handling:   Keyboard events, Enter to execute, multi-line support
+ *   - Command history:  Up/Down arrow navigation through previous queries
+ *   - Autocomplete:     Tab-triggered dropdown with context-aware suggestions
+ *   - Output rendering: ANSI code processing, SQL syntax highlighting, URL linkification
+ *   - Boot sequence:    Simulated psql connection with auto-run of SELECT * FROM about
+ *   - Keyboard shortcuts: Ctrl+C (cancel), Ctrl+L (clear)
+ *
+ * All state is managed within an IIFE to avoid polluting the global scope.
+ * The only public API is PSQL.initTerminal() and PSQL._getCharWidth().
  */
 window.PSQL = window.PSQL || {};
 
 (function() {
   'use strict';
 
+  // -------------------------------------------------------------------------
+  // Constants
+  // -------------------------------------------------------------------------
+
+  /** Database name — used in prompts, title bar, and boot sequence. */
   const DB_NAME = 'stephen_brandon';
+
+  /** Normal prompt shown when ready for input. */
   const PROMPT_NORMAL = `${DB_NAME}=> `;
+
+  /** Continuation prompt shown during multi-line queries (no semicolon yet). */
   const PROMPT_CONTINUE = `${DB_NAME}-> `;
 
+  // -------------------------------------------------------------------------
   // State
+  // -------------------------------------------------------------------------
+
+  /** Command history — array of previously executed queries. */
   let history = [];
+
+  /** Current position in history navigation (-1 = not navigating). */
   let historyIndex = -1;
+
+  /** Accumulated lines for multi-line queries (waiting for semicolon). */
   let pendingLines = [];
+
+  /** Current autocomplete suggestion items. */
   let autocompleteItems = [];
+
+  /** Currently highlighted item in the autocomplete dropdown. */
   let autocompleteIndex = -1;
+
+  /** Whether the autocomplete dropdown is currently visible. */
   let autocompleteVisible = false;
 
-  // DOM refs (set in init)
+  // -------------------------------------------------------------------------
+  // DOM references (populated in init)
+  // -------------------------------------------------------------------------
+
   let terminalBody, output, inputLine, promptSpan, commandInput, autocompleteEl, statusRight;
 
-  // -----------------------------------------------------------------------
-  // Initialization
-  // -----------------------------------------------------------------------
-  PSQL.initTerminal = function() {
-    terminalBody = document.getElementById('terminal');
-    output = document.getElementById('output');
-    promptSpan = document.getElementById('prompt');
-    commandInput = document.getElementById('command-input');
-    autocompleteEl = document.getElementById('autocomplete');
-    statusRight = document.getElementById('status-right');
-    inputLine = document.getElementById('input-line');
+  // =========================================================================
+  //  INITIALIZATION
+  // =========================================================================
 
-    // Focus input on any click in terminal
+  /**
+   * Initialize the terminal UI.
+   * Binds event listeners and kicks off the boot sequence.
+   * Called from DOMContentLoaded at the bottom of this file.
+   */
+  PSQL.initTerminal = function() {
+    // Cache DOM references
+    terminalBody  = document.getElementById('terminal');
+    output        = document.getElementById('output');
+    promptSpan    = document.getElementById('prompt');
+    commandInput  = document.getElementById('command-input');
+    autocompleteEl = document.getElementById('autocomplete');
+    statusRight   = document.getElementById('status-right');
+    inputLine     = document.getElementById('input-line');
+
+    // Click anywhere in the terminal body → focus the input
+    // (but not if the user is selecting text)
     terminalBody.addEventListener('click', (e) => {
       if (!window.getSelection().toString()) {
         commandInput.focus();
       }
     });
 
-    // Key handling
+    // Keyboard input handling
     commandInput.addEventListener('keydown', handleKeyDown);
+
+    // Live-update autocomplete as the user types
     commandInput.addEventListener('input', () => {
       if (autocompleteVisible) updateAutocomplete();
     });
 
-    // Clickable query examples in help output
+    // Clickable query examples — queries in help output have data-query attributes
     output.addEventListener('click', (e) => {
       const queryLink = e.target.closest('.query-link');
       if (queryLink && queryLink.dataset.query) {
@@ -64,10 +111,21 @@ window.PSQL = window.PSQL || {};
     bootSequence();
   };
 
-  // -----------------------------------------------------------------------
-  // Boot sequence — simulates psql connection
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  BOOT SEQUENCE
+  // =========================================================================
+
+  /**
+   * Simulate a psql connection sequence on page load.
+   *
+   * Shows version info, SSL details, and a help hint, then auto-runs
+   * SELECT * FROM about so visitors immediately see content without
+   * needing to know any SQL.
+   *
+   * Lines are revealed with staggered timeouts for a typing effect.
+   */
   function bootSequence() {
+    // Disable input during boot
     commandInput.disabled = true;
     inputLine.style.display = 'none';
 
@@ -83,29 +141,46 @@ window.PSQL = window.PSQL || {};
     let i = 0;
     function showNext() {
       if (i >= bootLines.length) {
+        // Boot complete — enable input and auto-run the intro query
         inputLine.style.display = '';
         commandInput.disabled = false;
         commandInput.focus();
-        // Auto-run intro query so visitors immediately see content
         autoExecute('SELECT * FROM about;');
         return;
       }
+
       const line = bootLines[i];
       const el = document.createElement('div');
       el.className = 'output-line ' + (line.cls || '');
-      el.textContent = line.text || '\u00A0';
+      el.textContent = line.text || '\u00A0'; // Non-breaking space for blank lines
       output.appendChild(el);
       scrollToBottom();
       i++;
+
+      // First line gets a longer delay (simulating connection), rest are fast
       setTimeout(showNext, i <= 1 ? 400 : 80);
     }
 
     setTimeout(showNext, 300);
   }
 
-  // -----------------------------------------------------------------------
-  // Key handling
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  KEYBOARD HANDLING
+  // =========================================================================
+
+  /**
+   * Main keydown handler — routes keyboard events to the appropriate action.
+   *
+   * Key bindings:
+   *   Tab       → Show/apply autocomplete
+   *   Escape    → Dismiss autocomplete
+   *   Enter     → Execute query or continue multi-line input
+   *   Up/Down   → Navigate command history (or autocomplete items)
+   *   Ctrl+C    → Cancel current input
+   *   Ctrl+L    → Clear screen
+   *
+   * @param {KeyboardEvent} e
+   */
   function handleKeyDown(e) {
     // Tab — autocomplete
     if (e.key === 'Tab') {
@@ -118,13 +193,13 @@ window.PSQL = window.PSQL || {};
       return;
     }
 
-    // Escape — dismiss autocomplete
+    // Escape — dismiss autocomplete dropdown
     if (e.key === 'Escape') {
       hideAutocomplete();
       return;
     }
 
-    // Arrow navigation in autocomplete
+    // Arrow keys within autocomplete dropdown
     if (autocompleteVisible) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -145,40 +220,40 @@ window.PSQL = window.PSQL || {};
       }
     }
 
-    // Hide autocomplete on other keys
+    // Any other key dismisses autocomplete (except modifier keys)
     if (autocompleteVisible && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Meta' && e.key !== 'Alt') {
       hideAutocomplete();
     }
 
-    // Enter — execute or continue
+    // Enter — execute or accumulate multi-line
     if (e.key === 'Enter' && !autocompleteVisible) {
       e.preventDefault();
       handleEnter();
       return;
     }
 
-    // Up arrow — history navigation
+    // Up arrow — previous command in history
     if (e.key === 'ArrowUp' && !autocompleteVisible) {
       e.preventDefault();
       navigateHistory(-1);
       return;
     }
 
-    // Down arrow — history navigation
+    // Down arrow — next command in history
     if (e.key === 'ArrowDown' && !autocompleteVisible) {
       e.preventDefault();
       navigateHistory(1);
       return;
     }
 
-    // Ctrl+C — cancel current input
+    // Ctrl+C — cancel current input (like real psql)
     if (e.key === 'c' && e.ctrlKey) {
       e.preventDefault();
       cancelInput();
       return;
     }
 
-    // Ctrl+L — clear screen
+    // Ctrl+L — clear screen (like real psql)
     if (e.key === 'l' && e.ctrlKey) {
       e.preventDefault();
       clearScreen();
@@ -186,26 +261,40 @@ window.PSQL = window.PSQL || {};
     }
   }
 
-  // -----------------------------------------------------------------------
-  // Command execution
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  COMMAND EXECUTION
+  // =========================================================================
+
+  /**
+   * Handle Enter key press.
+   *
+   * SQL queries require a semicolon to execute. Without one, the input is
+   * accumulated as a multi-line query and the prompt switches to the
+   * continuation prompt (=>  becomes ->).
+   *
+   * Meta-commands (\dt, \x, etc.), "help", "quit", and "exit" execute
+   * immediately without requiring a semicolon.
+   */
   function handleEnter() {
     const val = commandInput.value;
 
-    // Echo the current input line to output
+    // Echo the current input line to the output area
     echoInputLine(val);
 
+    // Empty input with no pending lines — just show a new prompt
     if (!val.trim() && pendingLines.length === 0) {
       resetInput(true);
       return;
     }
 
-    // Check if this is a meta-command or help/quit (execute immediately)
+    // Combine pending multi-line input with current line
     const fullInput = pendingLines.length > 0
       ? pendingLines.join(' ') + ' ' + val
       : val;
 
     const trimmed = fullInput.trim();
+
+    // Meta-commands and special words execute immediately (no semicolon needed)
     const isMetaOrSpecial = trimmed.startsWith('\\') ||
       trimmed.toLowerCase() === 'help' ||
       trimmed.toLowerCase() === 'quit' ||
@@ -218,7 +307,7 @@ window.PSQL = window.PSQL || {};
       return;
     }
 
-    // Check if query ends with semicolon
+    // SQL queries: execute when the line ends with a semicolon
     if (val.trim().endsWith(';')) {
       const query = pendingLines.length > 0
         ? pendingLines.join(' ') + ' ' + val
@@ -227,15 +316,18 @@ window.PSQL = window.PSQL || {};
       pendingLines = [];
       resetInput(true);
     } else {
-      // Multi-line: accumulate
+      // No semicolon — accumulate for multi-line query
       pendingLines.push(val);
       resetInput(false);
       promptSpan.textContent = PROMPT_CONTINUE;
     }
   }
 
+  /**
+   * Execute a query string — add to history, run through the engine, display output.
+   * @param {string} sql — Complete SQL query or meta-command
+   */
   function executeQuery(sql) {
-    // Add to history
     if (sql.trim()) {
       history.push(sql);
       historyIndex = history.length;
@@ -247,6 +339,11 @@ window.PSQL = window.PSQL || {};
     }
   }
 
+  /**
+   * Auto-execute a query — used by boot sequence and clickable query links.
+   * Echoes the query as if the user typed it, then displays the result.
+   * @param {string} sql — Query to execute
+   */
   function autoExecute(sql) {
     echoInputLine(sql);
     const result = PSQL.execute(sql);
@@ -258,6 +355,10 @@ window.PSQL = window.PSQL || {};
     scrollToBottom();
   }
 
+  /**
+   * Cancel the current input (Ctrl+C behavior).
+   * Echoes the input with ^C appended, clears pending multi-line state.
+   */
   function cancelInput() {
     const val = commandInput.value;
     echoInputLine(val + '^C');
@@ -265,14 +366,23 @@ window.PSQL = window.PSQL || {};
     resetInput(true);
   }
 
+  /**
+   * Clear the terminal output (Ctrl+L behavior).
+   */
   function clearScreen() {
     output.innerHTML = '';
     scrollToBottom();
   }
 
-  // -----------------------------------------------------------------------
-  // Output rendering
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  OUTPUT RENDERING
+  // =========================================================================
+
+  /**
+   * Echo the user's input line to the output area with syntax highlighting.
+   * Shows the appropriate prompt (normal or continuation) before the text.
+   * @param {string} text — The raw input text to echo
+   */
   function echoInputLine(text) {
     const el = document.createElement('div');
     el.className = 'output-line echo-line';
@@ -281,6 +391,11 @@ window.PSQL = window.PSQL || {};
     output.appendChild(el);
   }
 
+  /**
+   * Append query result output to the terminal.
+   * @param {string} text — Formatted output text (may contain ANSI codes)
+   * @param {boolean} isExpanded — Whether this is expanded format (affects CSS class)
+   */
   function appendOutput(text, isExpanded) {
     const el = document.createElement('div');
     el.className = isExpanded ? 'output-block output-block-expanded' : 'output-block';
@@ -289,6 +404,10 @@ window.PSQL = window.PSQL || {};
     scrollToBottom();
   }
 
+  /**
+   * Reset the input field and optionally restore the normal prompt.
+   * @param {boolean} resetPrompt — Whether to switch back to the normal prompt
+   */
   function resetInput(resetPrompt) {
     commandInput.value = '';
     if (resetPrompt) {
@@ -298,76 +417,108 @@ window.PSQL = window.PSQL || {};
     scrollToBottom();
   }
 
+  /**
+   * Scroll the terminal body to the bottom.
+   * Uses requestAnimationFrame to ensure the DOM has updated first.
+   */
   function scrollToBottom() {
     requestAnimationFrame(() => {
       terminalBody.scrollTop = terminalBody.scrollHeight;
     });
   }
 
-  // -----------------------------------------------------------------------
-  // History navigation
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  COMMAND HISTORY
+  // =========================================================================
+
+  /**
+   * Navigate through command history with Up/Down arrow keys.
+   * @param {number} direction — -1 for older (Up), +1 for newer (Down)
+   */
   function navigateHistory(direction) {
     if (history.length === 0) return;
 
     historyIndex += direction;
+
+    // Clamp to valid range
     if (historyIndex < 0) historyIndex = 0;
     if (historyIndex >= history.length) {
+      // Past the end — clear input (like real terminals)
       historyIndex = history.length;
       commandInput.value = '';
       return;
     }
 
     commandInput.value = history[historyIndex];
-    // Move cursor to end
+
+    // Move cursor to end of input (setTimeout needed for browser quirk)
     setTimeout(() => {
       commandInput.selectionStart = commandInput.selectionEnd = commandInput.value.length;
     }, 0);
   }
 
-  // -----------------------------------------------------------------------
-  // Autocomplete
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  AUTOCOMPLETE
+  // =========================================================================
+
+  /**
+   * Show the autocomplete dropdown with context-aware suggestions.
+   *
+   * Context detection:
+   *   - After \d         → suggest table names
+   *   - After FROM/JOIN  → suggest table names
+   *   - After SELECT     → suggest column names and *
+   *   - After WHERE/ON/ORDER BY/GROUP BY → suggest column names
+   *   - After =          → suggest known values for that column
+   *   - Default          → suggest keywords, table names, and meta-commands
+   *
+   * If only one match exists, it's applied immediately.
+   * Multiple matches show a dropdown menu.
+   */
   function showAutocomplete() {
     const input = commandInput.value;
     const cursorPos = commandInput.selectionStart;
     const textBefore = input.substring(0, cursorPos);
 
-    // Find the partial word at cursor
+    // Extract the partial word at the cursor position
     const wordMatch = textBefore.match(/([a-zA-Z_][\w.]*)$/);
     const partial = wordMatch ? wordMatch[1].toLowerCase() : '';
 
-    // Determine context
+    // Determine what kind of suggestions to offer based on context
     const upperBefore = textBefore.toUpperCase().trim();
     let suggestions = [];
 
     if (upperBefore.match(/\\D\s*$/i)) {
-      // After \d — suggest table names
+      // After \d — suggest table names for describe
       suggestions = PSQL.getTableNames();
+
     } else if (upperBefore.match(/\bFROM\s+\w*$/i) || upperBefore.match(/\bJOIN\s+\w*$/i)) {
       // After FROM or JOIN — suggest table names
       suggestions = PSQL.getTableNames();
+
     } else if (upperBefore.match(/\bSELECT\s+(DISTINCT\s+)?(\w+\s*,\s*)*\w*$/i)) {
-      // After SELECT — suggest columns and *
+      // In SELECT column list — suggest columns from the target table
       const fromMatch = input.toUpperCase().match(/\bFROM\s+(\w+)/i);
       if (fromMatch) {
         suggestions = PSQL.getColumnNames(fromMatch[1].toLowerCase());
       } else {
         suggestions = ['*', ...PSQL.getAllColumnNames()];
       }
+
     } else if (upperBefore.match(/\bWHERE\s+(\w+\s+(AND|OR)\s+)*\w*$/i) ||
                upperBefore.match(/\bON\s+\w*$/i) ||
                upperBefore.match(/\bORDER\s+BY\s+\w*$/i) ||
                upperBefore.match(/\bGROUP\s+BY\s+\w*$/i)) {
-      // After WHERE, ON, ORDER BY, GROUP BY — suggest columns from the table
+      // After WHERE, ON, ORDER BY, or GROUP BY — suggest columns
       const fromMatch = input.toUpperCase().match(/\bFROM\s+(\w+)/i);
       if (fromMatch) {
         suggestions = PSQL.getColumnNames(fromMatch[1].toLowerCase());
       } else {
         suggestions = PSQL.getAllColumnNames();
       }
+
     } else if (upperBefore.match(/=\s*'?[\w]*$/i)) {
-      // After = — suggest values from the column if we can determine which one
+      // After = operator — suggest known values from the relevant column
       const colMatch = textBefore.match(/(\w+)\s*=\s*'?[\w]*$/i);
       const fromMatch = input.toUpperCase().match(/\bFROM\s+(\w+)/i);
       if (colMatch && fromMatch) {
@@ -381,8 +532,9 @@ window.PSQL = window.PSQL || {};
           }
         }
       }
+
     } else {
-      // Default: suggest keywords, table names, meta-commands
+      // Default — suggest common keywords, table names, and meta-commands
       suggestions = [
         'SELECT', 'FROM', 'WHERE', 'JOIN', 'LEFT JOIN', 'ORDER BY',
         'GROUP BY', 'LIMIT', 'DISTINCT', 'COUNT', 'AND', 'OR',
@@ -393,7 +545,7 @@ window.PSQL = window.PSQL || {};
       ];
     }
 
-    // Filter by partial
+    // Filter suggestions by the partial word the user has typed
     if (partial) {
       suggestions = suggestions.filter(s => s.toLowerCase().startsWith(partial));
     }
@@ -406,21 +558,26 @@ window.PSQL = window.PSQL || {};
       return;
     }
 
+    // Single match — apply immediately without showing dropdown
     if (suggestions.length === 1) {
-      // Single match — apply immediately
       applyCompletion(suggestions[0], partial);
       return;
     }
 
-    // Show dropdown
+    // Multiple matches — show dropdown (capped at 12 items)
     autocompleteItems = suggestions.slice(0, 12);
     autocompleteIndex = 0;
     autocompleteVisible = true;
     renderAutocomplete();
   }
 
+  /**
+   * Update autocomplete filtering as the user types.
+   * Called on every input event when the dropdown is visible.
+   */
   function updateAutocomplete() {
     if (!autocompleteVisible) return;
+
     const input = commandInput.value;
     const cursorPos = commandInput.selectionStart;
     const textBefore = input.substring(0, cursorPos);
@@ -435,28 +592,31 @@ window.PSQL = window.PSQL || {};
     }
   }
 
+  /**
+   * Render the autocomplete dropdown to the DOM.
+   * Positions it above the input line, aligned to the cursor position.
+   */
   function renderAutocomplete() {
     autocompleteEl.innerHTML = '';
     autocompleteEl.style.display = 'block';
 
-    // Position the autocomplete dropdown
-    const inputRect = commandInput.getBoundingClientRect();
+    // Position the dropdown relative to the cursor
     const termRect = terminalBody.getBoundingClientRect();
-
-    // Calculate position based on cursor (approximate)
     const textBefore = commandInput.value.substring(0, commandInput.selectionStart);
     const charWidth = getCharWidth();
     const promptWidth = promptSpan.getBoundingClientRect().width;
     const leftOffset = promptWidth + (textBefore.length * charWidth);
 
+    // Clamp to prevent overflow off the right edge
     autocompleteEl.style.left = Math.min(leftOffset, termRect.width - 220) + 'px';
 
+    // Render each suggestion item
     autocompleteItems.forEach((item, i) => {
       const div = document.createElement('div');
       div.className = 'ac-item' + (i === autocompleteIndex ? ' ac-active' : '');
       div.textContent = item;
       div.addEventListener('mousedown', (e) => {
-        e.preventDefault();
+        e.preventDefault(); // Prevent input blur
         autocompleteIndex = i;
         applyAutocomplete();
       });
@@ -464,6 +624,9 @@ window.PSQL = window.PSQL || {};
     });
   }
 
+  /**
+   * Apply the currently highlighted autocomplete suggestion.
+   */
   function applyAutocomplete() {
     if (autocompleteIndex >= 0 && autocompleteIndex < autocompleteItems.length) {
       const input = commandInput.value;
@@ -477,6 +640,13 @@ window.PSQL = window.PSQL || {};
     hideAutocomplete();
   }
 
+  /**
+   * Apply a completion by replacing the partial word with the full suggestion.
+   * Adds a trailing space for convenience.
+   *
+   * @param {string} completion — The full suggestion to insert
+   * @param {string} partial — The partial word being replaced
+   */
   function applyCompletion(completion, partial) {
     const input = commandInput.value;
     const cursorPos = commandInput.selectionStart;
@@ -490,6 +660,9 @@ window.PSQL = window.PSQL || {};
     hideAutocomplete();
   }
 
+  /**
+   * Hide the autocomplete dropdown and reset its state.
+   */
   function hideAutocomplete() {
     autocompleteVisible = false;
     autocompleteIndex = -1;
@@ -497,6 +670,14 @@ window.PSQL = window.PSQL || {};
     if (autocompleteEl) autocompleteEl.style.display = 'none';
   }
 
+  /**
+   * Measure the width of a single monospace character.
+   * Cached after first measurement since the font doesn't change.
+   * Also exposed as PSQL._getCharWidth for use by the formatter's
+   * terminal width calculation.
+   *
+   * @returns {number} Width in pixels of one character
+   */
   let _charWidth = null;
   function getCharWidth() {
     if (_charWidth) return _charWidth;
@@ -510,27 +691,55 @@ window.PSQL = window.PSQL || {};
   }
   PSQL._getCharWidth = getCharWidth;
 
-  // -----------------------------------------------------------------------
-  // Syntax highlighting for echoed SQL
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  SYNTAX HIGHLIGHTING
+  // =========================================================================
+
+  /**
+   * Apply syntax highlighting to echoed SQL input.
+   * Wraps keywords, strings, numbers, and meta-commands in colored spans.
+   *
+   * Note: The input text is already HTML-escaped before this function runs,
+   * so we need to handle HTML entities (like &#039; for single quotes).
+   *
+   * @param {string} htmlText — HTML-escaped SQL text
+   * @returns {string} HTML with syntax highlighting spans
+   */
   function highlightSQL(htmlText) {
-    // htmlText is already HTML-escaped. Match on escaped entities too.
     const keywords = /\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|FULL|CROSS|ON|AND|OR|NOT|IN|LIKE|ILIKE|IS|NULL|AS|ORDER|BY|ASC|DESC|LIMIT|OFFSET|DISTINCT|GROUP|HAVING|COUNT|SUM|AVG|MIN|MAX|BETWEEN|TRUE|FALSE|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|GRANT|REVOKE|TRUNCATE|SET|INTO|VALUES|TABLE|INDEX|VIEW|ALL|EXISTS|UNION|WITH)\b/gi;
 
     return htmlText
-      // Match strings with both real quotes and &#039; HTML entities
+      // String literals — match both real quotes and HTML-escaped quotes (&#039;)
       .replace(/(?:&#039;|')(.*?)(?:&#039;|')/g, '<span class="hl-string">\'$1\'</span>')
+      // Numeric literals
       .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="hl-number">$1</span>')
+      // SQL keywords (case-insensitive)
       .replace(keywords, '<span class="hl-keyword">$&</span>')
+      // Meta-commands (\dt, \d, \x, etc.)
       .replace(/\\[a-z?]+/g, '<span class="hl-meta">$&</span>');
   }
 
-  // -----------------------------------------------------------------------
-  // ANSI code rendering — processes escape codes BEFORE HTML escaping
-  // so control characters aren't stripped by the DOM.
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  ANSI CODE RENDERING
+  // =========================================================================
+
+  /**
+   * Convert ANSI escape codes in text to HTML spans with CSS classes.
+   *
+   * Supported codes:
+   *   \x1b[1m  → bold (ansi-bold)
+   *   \x1b[36m → cyan (ansi-cyan) — also makes text a clickable query link
+   *
+   * Cyan text is special: it's used for query examples in help output.
+   * The rendered span gets a data-query attribute so clicking it
+   * executes the query (handled by the click listener in init).
+   *
+   * Non-ANSI text is HTML-escaped and URLs are linkified.
+   *
+   * @param {string} text — Raw text with ANSI escape codes
+   * @returns {string} HTML string
+   */
   function renderAnsiToHtml(text) {
-    // Split on ANSI escape sequences, escape the text parts, re-join with spans
     const ansiPattern = /\x1b\[(\d+)m([\s\S]*?)\x1b\[0m/g;
     const codeMap = { '1': 'ansi-bold', '36': 'ansi-cyan' };
     let result = '';
@@ -538,13 +747,14 @@ window.PSQL = window.PSQL || {};
 
     let match;
     while ((match = ansiPattern.exec(text)) !== null) {
-      // Escape text before this match and linkify URLs
+      // Process text between ANSI sequences — escape HTML and linkify URLs
       result += linkifyUrls(escapeHtml(text.substring(lastIndex, match.index)));
+
       const cls = codeMap[match[1]] || '';
       const content = match[2];
 
       if (match[1] === '36') {
-        // Cyan text = query example — make it clickable
+        // Cyan text = clickable query example
         const query = content.replace(/\s+/g, ' ').trim();
         result += `<span class="${cls} query-link" data-query="${escapeHtml(query)}">${escapeHtml(content)}</span>`;
       } else {
@@ -552,14 +762,21 @@ window.PSQL = window.PSQL || {};
       }
       lastIndex = match.index + match[0].length;
     }
-    // Remaining text after last match
+
+    // Process remaining text after the last ANSI sequence
     result += linkifyUrls(escapeHtml(text.substring(lastIndex)));
     return result;
   }
 
-  // -----------------------------------------------------------------------
-  // Utility
-  // -----------------------------------------------------------------------
+  // =========================================================================
+  //  UTILITY FUNCTIONS
+  // =========================================================================
+
+  /**
+   * Escape HTML special characters to prevent XSS and rendering issues.
+   * @param {string} str — Raw string
+   * @returns {string} HTML-safe string
+   */
   function escapeHtml(str) {
     return str
       .replace(/&/g, '&amp;')
@@ -569,9 +786,22 @@ window.PSQL = window.PSQL || {};
       .replace(/'/g, '&#039;');
   }
 
+  /**
+   * Convert URLs in HTML-escaped text to clickable anchor tags.
+   *
+   * Matches URLs with explicit http(s):// schemes, or common domain
+   * patterns with recognized TLDs (.com, .org, .dev, .io, etc.).
+   * Requires a scheme or a path/TLD to avoid false positives on
+   * column references like "experience.id" or "table.name".
+   *
+   * @param {string} escapedHtml — HTML-escaped text
+   * @returns {string} Text with URLs wrapped in <a> tags
+   */
   function linkifyUrls(escapedHtml) {
+    // Match URLs with explicit scheme (most reliable)
+    // OR domain.tld patterns with recognized TLDs (to catch linkedin.com/... etc.)
     return escapedHtml.replace(
-      /(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}(?:\/[^\s<)]*)?/gi,
+      /https?:\/\/[^\s<)]+|(?:[\w-]+\.)+(?:com|org|net|dev|io|co|edu|gov|info)(?:\/[^\s<)]*)?/gi,
       function(url) {
         var href = url.startsWith('http') ? url : 'https://' + url;
         return '<a href="' + href + '" target="_blank" rel="noopener" class="terminal-link">' + url + '</a>';
@@ -581,11 +811,15 @@ window.PSQL = window.PSQL || {};
 
 })();
 
-// Boot when DOM is ready
+
+// ===========================================================================
+//  DOM READY — Boot the terminal
+// ===========================================================================
+
 document.addEventListener('DOMContentLoaded', () => {
   PSQL.initTerminal();
 
-  // Easter egg for devs who open the console
+  // Easter egg for developers who open the browser console
   console.log(
     '%c  stephen_brandon=# SELECT greeting FROM console_visitors;',
     'color: #a6e3a1; font-family: monospace; font-size: 14px; font-weight: bold;'

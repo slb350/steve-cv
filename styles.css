@@ -185,6 +185,16 @@ body::before {
   color: var(--lavender);
 }
 
+.source-link {
+  gap: 4px;
+  font-size: 11px;
+}
+
+.source-label {
+  text-transform: lowercase;
+  letter-spacing: 0.03em;
+}
+
 .footer-copy {
   color: var(--overlay0);
 }
